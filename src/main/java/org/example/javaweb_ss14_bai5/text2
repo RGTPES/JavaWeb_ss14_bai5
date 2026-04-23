@@ -1,0 +1,128 @@
+# Phần 2 - Phân tích rủi ro và edge cases
+
+## 1. Mất kết nối database giữa lúc thanh toán
+Kịch bản:
+- Hệ thống đã trừ tiền ví
+- Nhưng chưa cập nhật tồn kho hoặc chưa tạo đủ OrderDetail
+- Database mất kết nối giữa chừng
+
+Rủi ro:
+- Số dư ví sai
+- Đơn hàng thiếu dữ liệu
+- Kho không đồng bộ
+
+Cách xử lý:
+- Toàn bộ thanh toán phải chạy trong một transaction
+- Nếu có lỗi thì rollback toàn bộ
+
+---
+
+## 2. Sản phẩm bị xóa đúng lúc khách đang thanh toán
+Kịch bản:
+- Người dùng xem sản phẩm còn tồn tại
+- Đến lúc thanh toán, admin vừa xóa sản phẩm đó hoặc đổi trạng thái inactive
+
+Rủi ro:
+- Đơn hàng chứa sản phẩm không hợp lệ
+- Có thể phát sinh lỗi null hoặc vi phạm khóa ngoại
+
+Cách xử lý:
+- Trong transaction thanh toán phải đọc lại sản phẩm
+- Kiểm tra sản phẩm còn tồn tại và còn active
+- Nếu không hợp lệ thì dừng và rollback
+
+---
+
+## 3. Stock thay đổi do nhiều người cùng mua
+Kịch bản:
+- Hai khách cùng mua một sản phẩm còn stock = 1
+- Cả hai cùng đọc thấy còn hàng
+- Nếu xử lý không chặt có thể bán lố
+
+Rủi ro:
+- Stock âm
+- Dữ liệu sai lệch
+- Khiếu nại khách hàng
+
+Cách xử lý:
+- Kiểm tra stock trong transaction
+- Khóa bản ghi hoặc cập nhật có điều kiện
+- Chỉ cho thanh toán nếu stock hiện tại đủ
+
+---
+
+## 4. Ví không đủ tiền
+Kịch bản:
+- Người dùng chọn nhiều sản phẩm từ nhiều vendor
+- Tổng đơn vượt quá số dư ví
+
+Rủi ro:
+- Tạo order dang dở
+- Trừ stock nhưng không thu được tiền
+
+Cách xử lý:
+- Kiểm tra số dư trước khi commit
+- Nếu không đủ tiền thì rollback toàn bộ
+
+---
+
+## 5. Người dùng nhập chữ thay vì số
+Kịch bản:
+- Nhập số lượng, giá tiền, id bằng chữ
+- Nhập số âm hoặc số 0
+
+Rủi ro:
+- Chương trình crash
+- Dữ liệu không hợp lệ
+
+Cách xử lý:
+- Dùng InputHelper để validate dữ liệu
+- Bắt NumberFormatException
+- Không cho nhập số âm
+
+---
+
+## 6. Một vendor lỗi khi các vendor khác hợp lệ
+Kịch bản:
+- Đơn hàng có sản phẩm từ Vendor A và Vendor B
+- Vendor A còn hàng
+- Vendor B hết hàng
+
+Rủi ro:
+- Nếu commit từng phần sẽ dẫn đến thanh toán không nguyên tử
+
+Cách xử lý:
+- Không commit riêng từng vendor
+- Toàn bộ phải cùng nằm trong transaction tổng
+- Vendor nào lỗi thì rollback cả đơn
+
+---
+
+## 7. Cập nhật doanh thu vendor bị lỗi
+Kịch bản:
+- Ví đã trừ
+- Stock đã giảm
+- Nhưng update revenue cho vendor bị lỗi
+
+Rủi ro:
+- Dữ liệu tài chính không khớp
+
+Cách xử lý:
+- Update revenue trong cùng transaction với thanh toán
+- Nếu lỗi thì rollback
+
+---
+
+## 8. Chốt lại
+Các rủi ro chính của hệ thống là:
+- lỗi kết nối
+- lỗi đồng thời
+- lỗi dữ liệu đầu vào
+- lỗi tồn kho
+- lỗi nguyên tử giao dịch đa vendor
+
+Giải pháp chung:
+- transaction tổng
+- validate dữ liệu đầu vào
+- kiểm tra lại dữ liệu trong DB ngay tại thời điểm thanh toán
+- rollback khi có lỗi
